@@ -383,7 +383,7 @@ function renderFamilia(){
       <span class="avatar" style="background:${esc(m.color||"#7a8a7e")}">${esc(m.name.trim().charAt(0).toUpperCase())}</span>
       <div class="info"><div style="font-weight:600">${esc(m.name)}${id===myId?" (vos)":""}</div><div class="role">${esc(m.role||"")}${admins.includes(id)?" · Administrador":""} · ${added(id)} aportes</div></div>
       ${amOwner&&id!==myId?`<button class="btn ghost" data-admin="${id}" style="padding:6px 10px;font-size:.8rem">${admins.includes(id)?"Quitar admin":"Hacer admin"}</button>`:""}
-      ${isAdmin()&&id!==myId&&id!==ownerIdOf()&&!admins.includes(id)?`<button class="btn ghost" data-perms="${id}" style="padding:6px 10px;font-size:.8rem">Qué ve${hiddenFor(id).length?` (${PERMS.length-hiddenFor(id).length}/${PERMS.length})`:""}</button>`:""}
+      ${isAdmin()&&id!==myId&&id!==ownerIdOf()&&!admins.includes(id)?`<button class="btn ghost" data-perms="${id}" style="padding:6px 10px;font-size:.8rem">Qué ve${PERMS.some(([k])=>hiddenFor(id).includes(k))?` (${PERMS.filter(([k])=>!hiddenFor(id).includes(k)).length}/${PERMS.length})`:""}</button>`:""}
       ${id===myId?`<button class="btn ghost" id="editMe">Editar</button>`:""}
     </div>`).join("") : `<div class="empty"><b>Nadie se presentó todavía</b>Cada persona elige su nombre la primera vez que abre la app.</div>`}</div>
   <div class="card"><div class="empty howto" style="text-align:left">
@@ -456,7 +456,7 @@ function findDuplicate(t, lines){
     return false;
   });
 }
-function dupToast(p){ toast(`Esta factura ya está cargada: ${p.store||"compra"} del ${fmtDate(p.date)}${p.time?" "+p.time:""}, por ${money.format(+p.total||0)}, cargada por ${nameOf(p.by)}.`); }
+function dupToast(p){ toast(`Esta factura ya está cargada: ${p.store||"compra"} del ${fmtDate(p.date)}${p.time?" "+p.time:""}${can("montos")?`, por ${money.format(+p.total||0)}`:""}, cargada por ${nameOf(p.by)}.`); }
 function renderCompras(){
   const now=new Date(), ym=`${now.getFullYear()}-${pad(now.getMonth()+1)}`;
   const month = purchases.filter(p=>(p.date||"").startsWith(ym));
@@ -559,7 +559,7 @@ function reviewSheet(t, blob){
       <button type="button" class="btn ghost" id="rfAdd">+ Agregar línea</button>
       <div class="grid2" style="align-items:center"><label class="hint" for="rfDisc">Descuento sobre el total (Gs.)</label><input id="rfDisc" inputmode="decimal" value="${t.discount?esc(num2(t.discount)):""}" placeholder="0"></div>
       <div class="hint" id="rfDiscInfo"></div>
-      <div class="totrow"><span>Total</span><span id="rfSum"></span></div>
+      <div class="totrow" ${can("montos")?"":"hidden"}><span>Total</span><span id="rfSum"></span></div>
       <div class="hint" id="rfCheck"></div>
       <div class="btns"><button type="button" class="btn ghost" data-close>Descartar</button><button class="btn" type="submit" id="rfSave">Guardar compra</button></div>
     </form>`, scrim=>{
@@ -568,9 +568,9 @@ function reviewSheet(t, blob){
       const read=()=>[...box.querySelectorAll(".line")].map(r=>({desc:r.querySelector('[data-f="desc"]').value.trim(),name:r.dataset.name||r.querySelector('[data-f="desc"]').value.trim(),sec:r.querySelector('[data-f="sec"]').value,qty:parseAR(r.querySelector('[data-f="qty"]').value)||1,unit:parseAR(r.querySelector('[data-f="unit"]').value),total:parseAR(r.querySelector('[data-f="total"]').value)})).filter(l=>l.desc);
       const discOf=()=>Math.abs(parseAR(document.getElementById("rfDisc").value));
       const sum=()=>{ const sub=read().reduce((a,l)=>a+l.total,0); const disc=discOf(); const s=sub-disc; document.getElementById("rfSum").textContent=money.format(s);
-        document.getElementById("rfDiscInfo").textContent = disc>0&&sub>0 ? `Subtotal ${money.format(sub)}. Se descuenta un ${(disc/sub*100).toLocaleString("es-AR",{maximumFractionDigits:2})}% del precio de cada producto.` : "";
+        document.getElementById("rfDiscInfo").textContent = disc>0&&sub>0&&can("montos") ? `Subtotal ${money.format(sub)}. Se descuenta un ${(disc/sub*100).toLocaleString("es-AR",{maximumFractionDigits:2})}% del precio de cada producto.` : "";
         const chk=document.getElementById("rfCheck");
-        chk.textContent = t.total ? (Math.abs(s-t.total)<1 ? `Coincide con el total del ticket (${money.format(t.total)}).` : `El ticket dice ${money.format(t.total)}. Revisá si falta o sobra alguna línea.`) : "";
+        chk.textContent = t.total ? (Math.abs(s-t.total)<1 ? `Coincide con el total del ticket${can("montos")?` (${money.format(t.total)})`:""}.` : `${can("montos")?`El ticket dice ${money.format(t.total)}`:"No coincide con el total del ticket"}. Revisá si falta o sobra alguna línea.`) : "";
         chk.className = "hint" + (t.total && Math.abs(s-t.total)>=1 ? " stale" : ""); };
       box.addEventListener("input",e=>{ const r=e.target.closest(".line"); const f=e.target.dataset.f; if(f==="desc") r.dataset.name="";
         if(f==="qty"||f==="unit"){ const q=parseAR(r.querySelector('[data-f="qty"]').value)||1, u=parseAR(r.querySelector('[data-f="unit"]').value); r.querySelector('[data-f="total"]').value=num2(q*u); }
@@ -619,7 +619,7 @@ function purchaseSheet(id){
     <div>${(p.lines||[]).map(l=>`<div class="rline"><span style="min-width:0;overflow-wrap:anywhere">${esc(l.desc)}<br><span class="hint">${num2(l.qty)}${can("montos")?` × ${money.format(l.unit||0)}${l.listUnit?` (lista ${money.format(l.listUnit)})`:""}`:""}</span></span>${can("montos")?`<span class="p">${money.format(l.total||0)}</span>`:""}</div>`).join("")}</div>
     ${!can("montos")?"":`${p.discount?`<div class="hint">Incluye descuento de ${money.format(p.discount)} (${String(p.discountPct).replace(".",",")}%) repartido en cada producto.</div>`:""}
     <div class="totrow"><span>Total</span><span>${money.format(+p.total||0)}</span></div>`}
-    ${p.photo?`<details><summary class="hint" style="cursor:pointer">Ver foto del ticket</summary><img class="receipt-img" data-photo="${esc(p.photo)}" alt="Foto del ticket" style="margin-top:8px"></details>`:""}
+    ${p.photo&&can("montos")?`<details><summary class="hint" style="cursor:pointer">Ver foto del ticket</summary><img class="receipt-img" data-photo="${esc(p.photo)}" alt="Foto del ticket" style="margin-top:8px"></details>`:""}
     ${mine?`<div><div class="label" style="margin-bottom:6px">¿Quién pagó?</div><div class="chips" style="flex-wrap:wrap">${PAYERS.map(n=>`<button type="button" class="chip" data-pdpayer="${esc(n)}" aria-pressed="${n===p.payer}">${esc(n)}</button>`).join("")}</div></div>`:`<div class="hint">Solo ${esc(nameOf(p.by))}, que la cargó, o un administrador pueden modificar esta compra.</div>`}
     ${mine?`<form id="pdForm" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" autocomplete="off"><label class="hint" for="pdDate" style="flex:1 1 140px">Fecha de la compra</label><input id="pdDate" type="date" value="${esc(p.date||"")}" style="flex:1 1 110px"><span style="display:${can("montos")?"contents":"none"}"><label class="hint" for="pdDisc" style="flex:1 1 140px">Descuento total del ticket (Gs.)</label><input id="pdDisc" inputmode="decimal" value="${p.discount?esc(num2(p.discount)):""}" placeholder="0" style="flex:1 1 110px"></span><button class="btn ghost" type="submit">Guardar cambios</button></form>`:""}
     <div class="btns">${mine?`<button class="btn danger" id="pDel">Eliminar compra</button>`:""}<button class="btn" data-close>Cerrar</button></div>`, ()=>{
@@ -722,9 +722,12 @@ function sugSheet(){
 const DIAS = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
 let promos=[], admins=[], amOwner=false, joinCode="";
 const isAdmin = () => amOwner || (myId && admins.includes(myId));
-const PERMS = [["totales","Totales del mes y gráficos del dashboard"],["montos","Montos de cada compra"],["precios","Pestaña Precios"],["sugerencias","Sugerencias y ¿Dónde conviene comprar?"]];
-const hiddenFor = id => ((settingsDoc&&settingsDoc.perms&&settingsDoc.perms[id])||[]);
-const can = k => isAdmin() || !hiddenFor(myId).includes(k);
+// "totales" cubre totales del mes, montos de cada compra y la foto del ticket: con uno se deduce el otro.
+const PERMS = [["totales","Totales del mes y montos de cada compra (incluye la foto del ticket)"],["precios","Pestaña Precios"],["sugerencias","Sugerencias y ¿Dónde conviene comprar?"]];
+// Si el admin todavía no eligió qué ve alguien con rol "Empleada", por defecto no ve totales ni montos.
+const hiddenFor = id => { const p=settingsDoc&&settingsDoc.perms; if(p&&Array.isArray(p[id])) return p[id].includes("montos")&&!p[id].includes("totales")?[...p[id],"totales"]:p[id];
+  return /emplead/i.test((members[id]&&members[id].role)||"") ? ["totales"] : []; };
+const can = k => isAdmin() || !hiddenFor(myId).includes(k==="montos"?"totales":k);
 function promoActive(p, d=new Date()){
   const today = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
   if(p.from && today < p.from) return false;
