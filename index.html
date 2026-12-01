@@ -195,7 +195,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
 window.startApp = () => {
 const CATS = [
   ["Lácteos","#4C86C6"],["Cárnicos","#C0443A"],["Verduras","#3E9A4F"],["Frutas","#D9822B"],["Panadería","#B5893F"],
-  ["Almacén","#8C6A3F"],["Bebidas","#7B5CC4"],["Limpieza","#2A9BA0"],["Salud","#D04B6B"],["Aseo personal","#C45C9A"],["Perfumería","#9C4F86"],["Hogar","#5B7A8C"],["Dulces","#E0679A"],["Otros","#7D8A80"]];
+  ["Almacén","#8C6A3F"],["Bebidas","#7B5CC4"],["Limpieza","#2A9BA0"],["Salud","#D04B6B"],["Aseo personal","#C45C9A"],["Perfumería","#9C4F86"],["Hogar","#5B7A8C"],["Dulces","#E0679A"],["Almuerzos y cenas","#A8571F"],["Otros","#7D8A80"]];
 const PAYERS = ["Diego","Shirli"];
 let settingsDoc = null;
 const BASE_CATS = CATS.slice();
@@ -495,7 +495,7 @@ async function shrink(file){
 
 const EXTRACT_PROMPT = () => `Hoy es ${todayISO()}: la compra es de hoy o de días recientes, así que el año casi seguro es ${new Date().getFullYear()}. Leé esta factura o ticket de supermercado de Paraguay (guaraníes). Respondé SOLO con JSON compacto, sin espacios ni texto extra, con estas claves cortas:
 {"s":"comercio (ej: Areté)","b":"sucursal o dirección","f":"número de factura (ej: 009-019-0006400)","d":"AAAA-MM-DD de la fecha de emisión de la compra","h":"HH:MM de emisión","t":total pagado,"x":descuento sobre el total (0 si no hay),"l":[["descripción como figura","nombre genérico corto con marca y tamaño","sección",cantidad,precio unitario,total de la línea]]}
-Sección: una de ${SEC_NAMES.join(", ")}.
+Sección: una de ${SEC_NAMES.join(", ")}. Comidas preparadas, platos del día, minutas, rotisería, delivery y restaurantes van en "Almuerzos y cenas".
 Reglas: el punto separa miles y no hay decimales en guaraníes (16.050 = 16050); cantidades por peso con decimal (0,245 = 0.245). En facturas paraguayas cada producto ocupa dos renglones: código, descripción e IVA; abajo cantidad, precio bruto, precio neto y subtotal: usá precio neto y subtotal. Todos los descuentos (de un producto, "Descuentos varios", bancarios, promociones o al total) se suman en "x" como número positivo y NO van como línea. En "l" solo van productos con su precio sin descontar. No incluyas IVA, subtotales, timbrado ni medios de pago. La fecha es la de "Fecha y hora de emisión" de la compra; ignorá "Inicio de vigencia" del timbrado y cualquier otra fecha. Dato ilegible: "" o 0. Si no es un ticket: {"error":1}.`;
 
 async function onPhoto(file){
