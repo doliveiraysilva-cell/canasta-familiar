@@ -328,7 +328,7 @@ function itemRow(i,idx){
     <div class="body">
       <div class="name">${esc(i.name)}</div>
       <div class="meta">${meta}</div>
-      ${b&&!i.done?`<span class="tag ${old?"old":""}">${money.format(b.price)} en ${esc(b.store)}${old?" · viejo":""}</span>`:""}
+      ${b&&!i.done&&can("precios")?`<span class="tag ${old?"old":""}">${money.format(b.price)} en ${esc(b.store)}${old?" · viejo":""}</span>`:""}
       ${openItem===i.id?`<div class="actions">
         <button class="btn ghost" data-act="price">Cargar precio</button>
         <button class="btn ghost" data-act="edit">Editar</button>
@@ -724,9 +724,9 @@ let promos=[], admins=[], amOwner=false, joinCode="";
 const isAdmin = () => amOwner || (myId && admins.includes(myId));
 // "totales" cubre totales del mes, montos de cada compra y la foto del ticket: con uno se deduce el otro.
 const PERMS = [["totales","Totales del mes y montos de cada compra (incluye la foto del ticket)"],["precios","Pestaña Precios"],["sugerencias","Sugerencias y ¿Dónde conviene comprar?"]];
-// Si el admin todavía no eligió qué ve alguien con rol "Empleada", por defecto no ve totales ni montos.
+// Si el admin todavía no eligió qué ve alguien con rol "Empleada", por defecto solo carga tickets y usa la lista.
 const hiddenFor = id => { const p=settingsDoc&&settingsDoc.perms; if(p&&Array.isArray(p[id])) return p[id].includes("montos")&&!p[id].includes("totales")?[...p[id],"totales"]:p[id];
-  return /emplead/i.test((members[id]&&members[id].role)||"") ? ["totales"] : []; };
+  return /emplead/i.test((members[id]&&members[id].role)||"") ? ["totales","precios","sugerencias"] : []; };
 const can = k => isAdmin() || !hiddenFor(myId).includes(k==="montos"?"totales":k);
 function promoActive(p, d=new Date()){
   const today = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
