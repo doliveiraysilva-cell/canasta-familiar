@@ -359,7 +359,7 @@ function renderPrecios(){
 
 function prodSheet(k){
   const rows=[];
-  for(const pu of purchases) for(const l of pu.lines||[]) if(key(l.name||l.desc)===k) rows.push({pid:pu.id,name:l.name||l.desc,desc:l.desc,store:pu.store+(pu.branch?" · "+pu.branch:""),date:pu.date,time:pu.time,qty:l.qty,unit:l.unit,listUnit:l.listUnit,total:l.total,invoice:pu.invoice,by:pu.by,payer:pu.payer,sort:pu.ts||pu.at});
+  for(const pu of purchases) for(const l of pu.lines||[]) if(key(l.name||l.desc)===k) rows.push({pid:pu.id,name:l.name||l.desc,desc:l.desc,store:pu.store+(pu.branch?" · "+pu.branch:""),date:pu.date,time:pu.time,qty:l.qty,unit:l.unit,listUnit:l.listUnit,total:l.total,invoice:pu.invoice,by:pu.by,payer:payerLabel(pu),sort:pu.ts||pu.at});
   for(const p of prices) if(key(p.product)===k) rows.push({name:p.product,desc:p.product,store:p.store,date:p.at?new Date(p.at).toISOString().slice(0,10):"",unit:p.price,per:p.unit,by:p.by,manual:true,sort:p.at});
   rows.sort((a,b)=>(b.sort||0)-(a.sort||0));
   const min=Math.min(...rows.map(r=>r.unit||Infinity));
@@ -436,6 +436,44 @@ function prorate(lines, disc){
     return pct ? {...o, listUnit:l.unit, listTotal:l.total, unit:Math.round(l.unit*(1-pct)*100)/100, total:Math.round(l.total*(1-pct)*100)/100} : o; });
   return {lines:out, pct, sub};
 }
+// Quién pagó: una persona (payer) o dos con el monto de cada una (split: [{name,amount},{name,amount}])
+const hasSplit = p => Array.isArray(p.split) && p.split.length===2;
+function payerLabel(p){ return hasSplit(p) ? p.split.map(x=>x.name).join(" y ") : (p.payer||""); }
+function payerShares(p){ return hasSplit(p) ? p.split.map(x=>[x.name, +x.amount||0]) : [[p.payer||"Sin indicar", +p.total||0]]; }
+function payerPicker(el, init, totalOf, allowTwo, opts={}){
+  const st={two:hasSplit(init), names:hasSplit(init)?init.split.map(x=>x.name):(init.payer?[init.payer]:[]), amt:hasSplit(init)?init.split.map(x=>+x.amount||0):[]};
+  const halves=()=>{ const t=+totalOf()||0, a=Math.round(t/2); st.amt=[a, Math.round((t-a)*100)/100]; };
+  const info=()=>{ const i=el.querySelector("[data-splitinfo]"); if(!i) return; const t=+totalOf()||0, s=(st.amt[0]||0)+(st.amt[1]||0);
+    i.textContent = Math.abs(s-t)<1 ? `Suman ${money.format(s)}, igual que el total.` : `Suman ${money.format(s)} y el total es ${money.format(t)}.`;
+    i.className = "hint" + (Math.abs(s-t)<1 ? "" : " stale"); };
+  const draw=()=>{
+    el.innerHTML = `<div class="chips" style="flex-wrap:wrap">${PAYERS.map(n=>`<button type="button" class="chip" data-pp="${esc(n)}" aria-pressed="${st.names.includes(n)}">${esc(n)}</button>`).join("")}${allowTwo&&PAYERS.length>1?`<button type="button" class="chip" data-two aria-pressed="${st.two}">👥 Pagaron dos</button>`:""}</div>
+      ${st.two?(st.names.length<2?`<div class="hint" style="margin-top:6px">Tocá las dos personas que pagaron.</div>`:`<div class="hint" style="margin-top:6px">¿Cuánto pagó cada una? (Gs.)</div>
+        <div class="grid2" style="margin-top:4px">${st.names.map((n,i)=>`<label class="hint" style="display:flex;flex-direction:column;gap:4px">${esc(n)}<input data-amt="${i}" inputmode="decimal" value="${esc(num2(st.amt[i]||0))}" aria-label="Monto que pagó ${esc(n)}"></label>`).join("")}</div>
+        <div class="hint" data-splitinfo></div>${opts.onSave?`<button type="button" class="btn ghost" data-splitsave style="margin-top:6px">Guardar montos</button>`:""}`):""}`;
+    el.querySelectorAll("[data-pp]").forEach(b=>b.onclick=()=>{ const n=b.dataset.pp;
+      if(!st.two){ st.names=[n]; draw(); if(opts.onSave) opts.onSave({payer:n, split:null}); return; }
+      if(st.names.includes(n)) st.names=st.names.filter(x=>x!==n); else st.names = st.names.length<2 ? [...st.names,n] : [st.names[1],n];
+      if(st.names.length===2) halves(); draw(); });
+    const tw=el.querySelector("[data-two]"); if(tw) tw.onclick=()=>{ st.two=!st.two; st.names=st.names.slice(0,1); draw(); };
+    el.querySelectorAll("[data-amt]").forEach(inp=>inp.oninput=()=>{ const i=+inp.dataset.amt, o=1-i, t=+totalOf()||0;
+      st.amt[i]=Math.abs(parseAR(inp.value));
+      if(t>0 && st.amt[i]<=t){ st.amt[o]=Math.round((t-st.amt[i])*100)/100; el.querySelector(`[data-amt="${o}"]`).value=num2(st.amt[o]); }
+      info(); });
+    const sv=el.querySelector("[data-splitsave]"); if(sv) sv.onclick=()=>{ const v=value(); if(v.error) toast(v.error); else opts.onSave(v); };
+    info();
+  };
+  const value=()=>{
+    if(!st.two) return st.names[0] ? {payer:st.names[0], split:null} : {error:"Elegí quién paga la compra."};
+    if(st.names.length<2) return {error:"Elegí las dos personas que pagaron."};
+    const t=+totalOf()||0, s=(st.amt[0]||0)+(st.amt[1]||0);
+    if(st.amt.some(a=>!(a>0))) return {error:"Poné cuánto pagó cada persona."};
+    if(t>0 && Math.abs(s-t)>=1) return {error:`Los montos suman ${money.format(s)} pero la compra es de ${money.format(t)}.`};
+    return {payer:st.names[0], split:st.names.map((n,i)=>({name:n, amount:Math.round(st.amt[i]*100)/100}))};
+  };
+  draw();
+  return {value, refresh:info};
+}
 const digits = v => String(v||"").replace(/\D/g,"");
 const storeKey = v => key(v).split(" ")[0] || "";
 // Una factura se considera repetida si coincide el número (aunque esté escrito distinto),
@@ -475,7 +513,7 @@ function renderCompras(){
   <div class="cols">${dashboard()}
   ${list.length?`<div class="card">${list.map(p=>`<button class="purchase" data-purchase="${p.id}">
       <div class="info"><div style="font-weight:700;overflow-wrap:anywhere">${esc(p.store||"Comercio sin nombre")}${p.branch?` <span class="hint">· ${esc(p.branch)}</span>`:""}</div>
-      <div class="hint">${fmtDate(p.date)}${p.time?" · "+esc(p.time)+" h":""} · ${(p.lines||[]).length} productos${p.payer?` · pagó ${esc(p.payer)}`:""}</div></div>
+      <div class="hint">${fmtDate(p.date)}${p.time?" · "+esc(p.time)+" h":""} · ${(p.lines||[]).length} productos${payerLabel(p)?` · ${hasSplit(p)?"pagaron":"pagó"} ${esc(payerLabel(p))}`:""}</div></div>
       ${can("montos")?`<div class="amt">${money.format(+p.total||0)}</div>`:""}</button>`).join("")}</div>`
   : `<div class="card"><div class="empty"><b>Todavía no hay compras</b>Después de ir al súper, sacale una foto al ticket. La app anota cada producto con su cantidad y precio, y la fecha, hora y lugar de la compra.</div></div>`}</div>`;
 }
@@ -550,7 +588,7 @@ function reviewSheet(t, blob){
       <div class="grid2"><input id="rfStore" value="${esc(t.store)}" placeholder="Supermercado" list="dlRS" required maxlength="60" aria-label="Supermercado">
       <input id="rfBranch" value="${esc(t.branch)}" placeholder="Sucursal / dirección" maxlength="80" aria-label="Sucursal"></div>
       <input id="rfInvoice" value="${esc(t.invoice||"")}" placeholder="N° de factura (ej: 009-019-0006400)" maxlength="40" aria-label="Número de factura">
-      <div><div class="label" style="margin-bottom:6px">¿Quién paga?</div><div class="chips" id="rfPayer">${PAYERS.map(n=>`<button type="button" class="chip" data-payer="${esc(n)}" aria-pressed="${n===t.payer}">${esc(n)}</button>`).join("")}</div></div>
+      <div><div class="label" style="margin-bottom:6px">¿Quién paga?</div><div id="rfPayer"></div></div>
       <datalist id="dlRS">${stores.map(s=>`<option value="${esc(s)}">`).join("")}</datalist>
       <div class="grid2"><input id="rfDate" type="date" value="${esc(t.date)}" required aria-label="Fecha"><input id="rfTime" type="time" value="${esc(t.time)}" aria-label="Hora"></div>
       ${t.dateWarn?`<div class="hint stale">${esc(t.dateWarn)}</div>`:""}
@@ -567,7 +605,8 @@ function reviewSheet(t, blob){
       const box=document.getElementById("rfLines");
       const read=()=>[...box.querySelectorAll(".line")].map(r=>({desc:r.querySelector('[data-f="desc"]').value.trim(),name:r.dataset.name||r.querySelector('[data-f="desc"]').value.trim(),sec:r.querySelector('[data-f="sec"]').value,qty:parseAR(r.querySelector('[data-f="qty"]').value)||1,unit:parseAR(r.querySelector('[data-f="unit"]').value),total:parseAR(r.querySelector('[data-f="total"]').value)})).filter(l=>l.desc);
       const discOf=()=>Math.abs(parseAR(document.getElementById("rfDisc").value));
-      const sum=()=>{ const sub=read().reduce((a,l)=>a+l.total,0); const disc=discOf(); const s=sub-disc; document.getElementById("rfSum").textContent=money.format(s);
+      let picker=null;
+      const sum=()=>{ const sub=read().reduce((a,l)=>a+l.total,0); const disc=discOf(); const s=sub-disc; document.getElementById("rfSum").textContent=money.format(s); if(picker) picker.refresh();
         document.getElementById("rfDiscInfo").textContent = disc>0&&sub>0 ? `Subtotal ${money.format(sub)}. Se descuenta un ${(disc/sub*100).toLocaleString("es-AR",{maximumFractionDigits:2})}% del precio de cada producto.` : "";
         const chk=document.getElementById("rfCheck");
         chk.textContent = t.total ? (Math.abs(s-t.total)<1 ? `Coincide con el total del ticket (${money.format(t.total)}).` : `El ticket dice ${money.format(t.total)}. Revisá si falta o sobra alguna línea.`) : "";
@@ -575,9 +614,8 @@ function reviewSheet(t, blob){
       box.addEventListener("input",e=>{ const r=e.target.closest(".line"); const f=e.target.dataset.f; if(f==="desc") r.dataset.name="";
         if(f==="qty"||f==="unit"){ const q=parseAR(r.querySelector('[data-f="qty"]').value)||1, u=parseAR(r.querySelector('[data-f="unit"]').value); r.querySelector('[data-f="total"]').value=num2(q*u); }
         sum(); });
-      let payer = t.payer || PAYERS.find(n=>key(n)===key((members[myId]||{}).name)) || "";
-      const paint=()=>scrim.querySelectorAll("[data-payer]").forEach(b=>b.setAttribute("aria-pressed", b.dataset.payer===payer));
-      scrim.querySelectorAll("[data-payer]").forEach(b=>b.onclick=()=>{ payer=b.dataset.payer; paint(); }); paint();
+      const total0=()=>read().reduce((a,l)=>a+l.total,0)-discOf();
+      picker=payerPicker(document.getElementById("rfPayer"), {payer: t.payer || PAYERS.find(n=>key(n)===key((members[myId]||{}).name)) || ""}, total0, can("montos"));
       document.getElementById("rfDisc").addEventListener("input",sum);
       box.addEventListener("click",e=>{ const b=e.target.closest("[data-rm]"); if(b){ b.closest(".line").remove(); sum(); } });
       document.getElementById("rfAdd").onclick=()=>{ box.insertAdjacentHTML("beforeend",lineHtml({desc:"",qty:1,unit:0,total:0,sec:"Otros"},box.children.length)); box.lastElementChild.querySelector("input").focus(); };
@@ -585,7 +623,8 @@ function reviewSheet(t, blob){
       document.getElementById("rf").onsubmit=async e=>{
         e.preventDefault(); if(!needDb()) return;
         let lines=read(); if(!lines.length){ toast("Agregá al menos un producto."); return; }
-        if(!payer){ toast("Elegí quién paga la compra."); document.getElementById("rfPayer").scrollIntoView({block:"center"}); return; }
+        const pv=picker.value(); if(pv.error){ toast(pv.error); document.getElementById("rfPayer").scrollIntoView({block:"center"}); return; }
+        const payer=pv.payer;
         const sub=lines.reduce((a,l)=>a+l.total,0), disc=discOf();
         const pct = disc>0&&sub>0 ? Math.min(disc/sub,1) : 0;
         if(pct) lines=lines.map(l=>({...l,listUnit:l.unit,listTotal:l.total,unit:Math.round(l.unit*(1-pct)*100)/100,total:Math.round(l.total*(1-pct)*100)/100}));
@@ -598,6 +637,7 @@ function reviewSheet(t, blob){
         if(dupe){ save.disabled=false; save.textContent="Guardar compra"; dupToast(dupe); return; }
         const doc={invoice,payer,store:document.getElementById("rfStore").value.trim(),branch:document.getElementById("rfBranch").value.trim(),date,time,ts:tsOf(date,time),
           total:Math.round(lines.reduce((a,l)=>a+l.total,0)*100)/100,ticketTotal:t.total||null,discount:disc||0,discountPct:Math.round(pct*10000)/100,lines,photo,by:myId,at:Date.now()};
+        if(pv.split) doc.split=pv.split;
         try{
           await db.collection("purchases").add(doc);
           // tilda en la lista lo que se compró
@@ -615,24 +655,27 @@ function purchaseSheet(id){
   const p=purchases.find(x=>x.id===id); if(!p) return;
   let armed=false; const mine = isAdmin() || p.by===myId;
   openSheet(`<h2>${esc(p.store||"Compra")}</h2>
-    <div class="hint">${p.branch?esc(p.branch)+" · ":""}${fmtDate(p.date)}${p.time?" · "+esc(p.time)+" h":""} ${p.payer?` · pagó <b>${esc(p.payer)}</b>`:""} · cargó ${esc(nameOf(p.by))}</div>
+    <div class="hint">${p.branch?esc(p.branch)+" · ":""}${fmtDate(p.date)}${p.time?" · "+esc(p.time)+" h":""} ${hasSplit(p)?` · pagaron ${p.split.map(x=>`<b>${esc(x.name)}</b>${can("montos")?` (${money.format(+x.amount||0)})`:""}`).join(" y ")}`:p.payer?` · pagó <b>${esc(p.payer)}</b>`:""} · cargó ${esc(nameOf(p.by))}</div>
     <div>${(p.lines||[]).map(l=>`<div class="rline"><span style="min-width:0;overflow-wrap:anywhere">${esc(l.desc)}<br><span class="hint">${num2(l.qty)}${can("montos")?` × ${money.format(l.unit||0)}${l.listUnit?` (lista ${money.format(l.listUnit)})`:""}`:""}</span></span>${can("montos")?`<span class="p">${money.format(l.total||0)}</span>`:""}</div>`).join("")}</div>
     ${!can("montos")?"":`${p.discount?`<div class="hint">Incluye descuento de ${money.format(p.discount)} (${String(p.discountPct).replace(".",",")}%) repartido en cada producto.</div>`:""}
     <div class="totrow"><span>Total</span><span>${money.format(+p.total||0)}</span></div>`}
     ${p.photo?`<details><summary class="hint" style="cursor:pointer">Ver foto del ticket</summary><img class="receipt-img" data-photo="${esc(p.photo)}" alt="Foto del ticket" style="margin-top:8px"></details>`:""}
-    ${mine?`<div><div class="label" style="margin-bottom:6px">¿Quién pagó?</div><div class="chips" style="flex-wrap:wrap">${PAYERS.map(n=>`<button type="button" class="chip" data-pdpayer="${esc(n)}" aria-pressed="${n===p.payer}">${esc(n)}</button>`).join("")}</div></div>`:`<div class="hint">Solo ${esc(nameOf(p.by))}, que la cargó, o un administrador pueden modificar esta compra.</div>`}
+    ${mine?(hasSplit(p)&&!can("montos")?"":`<div><div class="label" style="margin-bottom:6px">¿Quién pagó?</div><div id="pdPayer"></div></div>`):`<div class="hint">Solo ${esc(nameOf(p.by))}, que la cargó, o un administrador pueden modificar esta compra.</div>`}
     ${mine?`<form id="pdForm" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" autocomplete="off"><label class="hint" for="pdDate" style="flex:1 1 140px">Fecha de la compra</label><input id="pdDate" type="date" value="${esc(p.date||"")}" style="flex:1 1 110px"><span style="display:${can("montos")?"contents":"none"}"><label class="hint" for="pdDisc" style="flex:1 1 140px">Descuento total del ticket (Gs.)</label><input id="pdDisc" inputmode="decimal" value="${p.discount?esc(num2(p.discount)):""}" placeholder="0" style="flex:1 1 110px"></span><button class="btn ghost" type="submit">Guardar cambios</button></form>`:""}
     <div class="btns">${mine?`<button class="btn danger" id="pDel">Eliminar compra</button>`:""}<button class="btn" data-close>Cerrar</button></div>`, ()=>{
       const im0=document.querySelector("[data-photo]"); if(im0&&window.CANASTA_PHOTO_URL) window.CANASTA_PHOTO_URL(im0.dataset.photo).then(u=>{ if(u) im0.src=u; });
       if(!mine) return;
-      document.querySelectorAll("[data-pdpayer]").forEach(b=>b.onclick=async()=>{ if(!needDb()) return; const n=b.dataset.pdpayer;
-        document.querySelectorAll("[data-pdpayer]").forEach(x=>x.setAttribute("aria-pressed", x===b));
-        try{ await db.doc("purchases/"+id).update({payer:n}); toast(`Pagó ${n}`); }catch(err){ writeErr(err); } });
+      const pdp=document.getElementById("pdPayer");
+      if(pdp) payerPicker(pdp, p, ()=>+p.total||0, can("montos"), {onSave: async v=>{ if(!needDb()) return;
+        try{ await db.doc("purchases/"+id).update({payer:v.payer, split:v.split}); p.payer=v.payer; p.split=v.split; toast(v.split?`Pagaron ${payerLabel(v)}`:`Pagó ${v.payer}`); }catch(err){ writeErr(err); } }});
       document.getElementById("pdForm").onsubmit=async e=>{ e.preventDefault(); if(!needDb()) return;
         const disc=Math.abs(parseAR(document.getElementById("pdDisc").value));
         const r=prorate(p.lines||[], disc);
         const nd=document.getElementById("pdDate").value||p.date;
-        try{ await db.doc("purchases/"+id).update({date:nd,ts:tsOf(nd,p.time),lines:r.lines,discount:disc,discountPct:Math.round(r.pct*10000)/100,total:Math.round((r.sub-disc)*100)/100}); closeSheet(); toast(disc?`Descuento de ${money.format(disc)} repartido en ${r.lines.length} productos`:"Descuento quitado"); }catch(err){ writeErr(err); } };
+        const nt=Math.round((r.sub-disc)*100)/100, upd={date:nd,ts:tsOf(nd,p.time),lines:r.lines,discount:disc,discountPct:Math.round(r.pct*10000)/100,total:nt};
+        // si pagaron dos y cambia el total, se reparte en la misma proporción
+        if(hasSplit(p) && +p.total>0 && Math.abs(nt-p.total)>=1){ const a=Math.round((+p.split[0].amount||0)*nt/p.total); upd.split=[{...p.split[0],amount:a},{...p.split[1],amount:Math.round((nt-a)*100)/100}]; }
+        try{ await db.doc("purchases/"+id).update(upd); closeSheet(); toast(disc?`Descuento de ${money.format(disc)} repartido en ${r.lines.length} productos`:"Descuento quitado"); }catch(err){ writeErr(err); } };
       document.getElementById("pDel").onclick=async e=>{
         if(!armed){ armed=true; e.target.textContent="¿Seguro? Tocá de nuevo"; return; }
         if(!needDb()) return;
@@ -679,7 +722,7 @@ function dashboard(){
     </div>
     <div style="overflow-x:auto;margin-top:10px"><svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W*1.4}px;display:block" role="img" aria-label="Gasto de los últimos 6 meses">
       <line x1="0" x2="${W}" y1="${H-bot}" y2="${H-bot}" stroke="var(--line)"/>${bars}</svg></div>
-    ${(()=>{ const pp={}; for(const p of purchases) if((p.date||"").startsWith(cur.ym)) pp[p.payer||"Sin indicar"]=(pp[p.payer||"Sin indicar"]||0)+(+p.total||0);
+    ${(()=>{ const pp={}; for(const p of purchases) if((p.date||"").startsWith(cur.ym)) for(const [n,v] of payerShares(p)) pp[n]=(pp[n]||0)+v;
       const e=Object.entries(pp).sort((a,b)=>b[1]-a[1]); return e.length?`<div class="label" style="margin-top:12px;margin-bottom:6px">Quién pagó este mes</div><div style="display:flex;gap:8px;flex-wrap:wrap">${e.map(([n,v])=>`<div class="chip" style="cursor:default">${esc(n)}: <b>${money.format(v)}</b></div>`).join("")}</div>`:""; })()}
     ${secList.length?`<div class="label" style="margin-top:12px;margin-bottom:6px">Por sección este mes</div>
       ${secList.map(([s,v])=>`<div style="display:grid;grid-template-columns:88px 1fr auto;gap:8px;align-items:center;font-size:.85rem;padding:3px 0">
