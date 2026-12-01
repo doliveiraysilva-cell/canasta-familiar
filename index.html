@@ -152,7 +152,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
 .brand{cursor:pointer}
 .cols{display:flex;flex-direction:column;gap:16px;min-width:0}
 .cols>*{min-width:0}
-@media (max-width:380px){.hbtn span{display:none}.hbtn{padding:7px}}
+@media (max-width:430px){.hbtn span{display:none}.hbtn{padding:7px}}
 @media (min-width:900px){
   .wrap{max-width:1080px}
   .cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
@@ -180,6 +180,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
   <button role="tab" data-tab="compras" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 2.5h12v19l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z"/><path d="M9 8h6M9 12h6M9 16h3" stroke-linecap="round"/></svg>Compras</button>
   <button role="tab" data-tab="lista" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>Lista</button>
   <button role="tab" data-tab="precios" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg>Precios</button>
+  <button role="tab" data-tab="reportes" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Reportes</button>
   <button role="tab" data-tab="familia" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16.5 14.6c2.6.2 4.4 2 5 5"/></svg>Familia</button>
 </div></nav>
 
@@ -267,7 +268,8 @@ function bestFor(idx,name){
 // ---------- render ----------
 function render(){
   if(tab==="precios" && !can("precios")) tab="compras";
-  document.querySelectorAll("nav.tabs button").forEach(b=>{ b.setAttribute("aria-selected", b.dataset.tab===tab); if(b.dataset.tab==="precios") b.hidden=!can("precios"); });
+  if(tab==="reportes" && !canReports()) tab="compras";
+  document.querySelectorAll("nav.tabs button").forEach(b=>{ b.setAttribute("aria-selected", b.dataset.tab===tab); if(b.dataset.tab==="precios") b.hidden=!can("precios"); if(b.dataset.tab==="reportes") b.hidden=!canReports(); });
   const me = myId && members[myId];
   document.getElementById("homeBtn").hidden = document.getElementById("exitBtn").hidden = !myId;
   const av = document.getElementById("meAvatar");
@@ -278,7 +280,7 @@ function render(){
   else if(db && !connected && ready && !Object.values(loaded).every(Boolean)) banner = `<div class="banner">Conectando con la lista de la familia…</div>`;
   else if(db && ready && connected===null) banner = `<div class="banner warn">No pudimos conectar todavía. Lo que ves puede no estar actualizado.</div>`;
   if(!canWrite) banner += `<div class="banner warn">Podés ver la lista, pero tu cuenta no tiene permiso para modificarla. Pedile a quien administra la app que revise tu acceso.</div>`;
-  view.innerHTML = banner + (tab==="compras"?renderCompras():tab==="lista"?renderLista():tab==="precios"?renderPrecios():renderFamilia());
+  view.innerHTML = banner + (tab==="compras"?renderCompras():tab==="lista"?renderLista():tab==="precios"?renderPrecios():tab==="reportes"?renderReportes():renderFamilia());
   bindView();
 }
 
@@ -722,7 +724,8 @@ function sugSheet(){
 const DIAS = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
 let promos=[], admins=[], amOwner=false, joinCode="";
 const isAdmin = () => amOwner || (myId && admins.includes(myId));
-const PERMS = [["totales","Totales del mes y gráficos del dashboard"],["montos","Montos de cada compra"],["precios","Pestaña Precios"],["sugerencias","Sugerencias y ¿Dónde conviene comprar?"]];
+const PERMS = [["totales","Totales del mes y gráficos del dashboard"],["montos","Montos de cada compra"],["precios","Pestaña Precios"],["sugerencias","Sugerencias y ¿Dónde conviene comprar?"],["reportes","Reportes (PDF y Excel)"]];
+const canReports = () => can("reportes") && can("totales") && can("montos");
 const hiddenFor = id => ((settingsDoc&&settingsDoc.perms&&settingsDoc.perms[id])||[]);
 const can = k => isAdmin() || !hiddenFor(myId).includes(k);
 function promoActive(p, d=new Date()){
@@ -880,7 +883,103 @@ async function onListPhoto(file){
 document.getElementById("listInput").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; onListPhoto(f); };
 
 // ---------- events ----------
+// ---------- reportes ----------
+const isoD = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+function repRange(kind, ref){
+  const d = ref ? new Date(ref+"T12:00:00") : new Date();
+  if(kind==="dia") return [isoD(d), isoD(d)];
+  if(kind==="semana"){ const w=(d.getDay()+6)%7; const a=new Date(d); a.setDate(d.getDate()-w); const b=new Date(a); b.setDate(a.getDate()+6); return [isoD(a), isoD(b)]; }
+  if(kind==="mes"){ return [isoD(new Date(d.getFullYear(),d.getMonth(),1)), isoD(new Date(d.getFullYear(),d.getMonth()+1,0))]; }
+  return null;
+}
+let repKind="mes", repMode="resumen", repFrom, repTo; [repFrom, repTo] = repRange("mes");
+function repData(){
+  const list = purchases.filter(p=>p.date && p.date>=repFrom && p.date<=repTo).sort((a,b)=>(a.ts||a.at)-(b.ts||b.at));
+  const sum = (arr,f) => { const o={}; for(const x of arr){ const [k,v]=f(x); o[k]=(o[k]||0)+v; } return Object.entries(o).sort((a,b)=>b[1]-a[1]); };
+  const lines = list.flatMap(p=>(p.lines||[]).map(l=>({p,l})));
+  return { list, lines, total: list.reduce((a,p)=>a+(+p.total||0),0), disc: list.reduce((a,p)=>a+(+p.discount||0),0),
+    bySec: sum(lines, ({l})=>[l.sec||"Otros", +l.total||0]), secProds: (()=>{ const o={}; for(const {l} of lines){ const sec=l.sec||"Otros", nm=l.name||l.desc||"Sin nombre", k=key(nm); const g=(o[sec] ||= {}); const e=(g[k] ||= {name:nm,qty:0,n:0,total:0}); e.qty+=(+l.qty||0); e.n++; e.total+=(+l.total||0); }
+      return Object.fromEntries(Object.entries(o).map(([sec,g])=>[sec,Object.values(g).sort((a,b)=>b.total-a.total)])); })(), byStore: sum(list, p=>[p.store||"Sin nombre", +p.total||0]), byPayer: sum(list, p=>[p.payer||"Sin indicar", +p.total||0]) };
+}
+const repTitle = () => repFrom===repTo ? fmtDate(repFrom) : `${fmtDate(repFrom)} al ${fmtDate(repTo)}`;
+function renderReportes(){
+  const R = repData();
+  const block = (title, rows) => rows.length ? `<div class="label" style="margin:12px 0 6px">${title}</div>${rows.map(([k,v])=>`<div class="rline"><span>${esc(k)}</span><span class="p">${money.format(v)} <span class="hint">${R.total?Math.round(v/R.total*100):0}%</span></span></div>`).join("")}` : "";
+  return `<div class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
+    <div class="label">Período del informe</div>
+    <div class="chips" style="flex-wrap:wrap">${[["dia","Día"],["semana","Semana"],["mes","Mes"],["otro","Elegir fechas"]].map(([k,l])=>`<button type="button" class="chip" data-rk="${k}" aria-pressed="${k===repKind}">${l}</button>`).join("")}</div>
+    ${repKind!=="otro"?`<div style="display:flex;gap:8px;align-items:center">
+      <button type="button" class="btn ghost" data-rstep="-1" aria-label="Anterior" style="padding:8px 14px">‹</button>
+      <div style="flex:1;text-align:center;font-weight:700">${repKind==="mes"?new Date(repFrom+"T12:00:00").toLocaleDateString("es-AR",{month:"long",year:"numeric"}):repTitle()}</div>
+      <button type="button" class="btn ghost" data-rstep="1" aria-label="Siguiente" style="padding:8px 14px">›</button></div>`:""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label class="hint" style="flex:1 1 130px">Desde<input type="date" id="repFrom" value="${repFrom}"></label>
+      <label class="hint" style="flex:1 1 130px">Hasta<input type="date" id="repTo" value="${repTo}"></label>
+    </div>
+    <div class="label">Tipo de informe</div>
+    <div class="chips" style="flex-wrap:wrap">${[["resumen","Solo totales"],["detalle","Detallado por producto"]].map(([k,l])=>`<button type="button" class="chip" data-rm="${k}" aria-pressed="${k===repMode}">${l}</button>`).join("")}</div>
+  </div>
+  <div class="card" style="padding:14px">
+    <div class="label">Gastado del ${esc(repTitle())}</div><div class="big">${money.format(R.total)}</div>
+    <div class="hint">${R.list.length} ${R.list.length===1?"compra":"compras"} · ${R.lines.length} productos${R.disc?` · descuentos ${money.format(R.disc)}`:""}</div>
+    ${R.list.length?(repMode==="detalle"?`<div class="label" style="margin:12px 0 6px">Por tipo de mercadería, producto por producto</div>${R.bySec.map(([sec,v])=>`<div class="rline" style="border-top:2px solid var(--line);margin-top:4px"><b><span class="dot" style="display:inline-block;background:${CAT_COLOR[sec]||"#7D8A80"}"></span> ${esc(sec)}</b><b class="p">${money.format(v)} <span class="hint">${R.total?Math.round(v/R.total*100):0}%</span></b></div>${(R.secProds[sec]||[]).map(e=>`<div class="rline" style="padding-left:18px"><span style="min-width:0;overflow-wrap:anywhere">${esc(e.name)}<br><span class="hint">Cantidad ${num2(e.qty)} · ${e.n} ${e.n===1?"compra":"compras"}</span></span><span class="p">${money.format(e.total)}</span></div>`).join("")}`).join("")}`:block("Por tipo de mercadería",R.bySec))+block("Por comercio",R.byStore)+block("Quién pagó",R.byPayer):`<div class="empty"><b>No hay compras en ese período</b>Elegí otras fechas.</div>`}
+  </div>
+  ${R.list.length?`<div class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px"><div class="label">Descargar este informe</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="repPdf" style="flex:1 1 140px">Descargar PDF</button>
+      <button class="btn" id="repXls" style="flex:1 1 140px">Descargar Excel</button>
+    </div><div class="hint">${repMode==="detalle"?"Incluye el detalle por producto y cada línea de las facturas.":"Incluye los totales y la lista de compras."}</div></div>`:""}`;
+}
+const loadScript = src => new Promise((res,rej)=>{ if(document.querySelector(`script[src="${src}"]`)) return res(); const sc=document.createElement("script"); sc.src=src; sc.onload=res; sc.onerror=()=>rej(new Error("No se pudo descargar "+src)); document.head.appendChild(sc); });
+const repFile = ext => `canasta_${repFrom}${repFrom===repTo?"":"_al_"+repTo}.${ext}`;
+async function repExcel(){
+  await loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js");
+  const R=repData(), X=window.XLSX, wb=X.utils.book_new();
+  const res=[["Canasta Familiar: informe del "+repTitle()],[],["Total gastado",Math.round(R.total)],["Compras",R.list.length],["Productos",R.lines.length],["Descuentos",Math.round(R.disc)],[],["Por tipo de mercadería","Gs.","%"],...R.bySec.map(([k,v])=>[k,Math.round(v),R.total?Math.round(v/R.total*1000)/10:0]),[],["Por comercio","Gs.","%"],...R.byStore.map(([k,v])=>[k,Math.round(v),R.total?Math.round(v/R.total*1000)/10:0]),[],["Quién pagó","Gs.","%"],...R.byPayer.map(([k,v])=>[k,Math.round(v),R.total?Math.round(v/R.total*1000)/10:0])];
+  const s1=X.utils.aoa_to_sheet(res); s1["!cols"]=[{wch:30},{wch:14},{wch:8}];
+  const s2=X.utils.aoa_to_sheet([["Fecha","Hora","Comercio","Sucursal","Factura","Pagó","Cargó","Productos","Descuento","Total"],...R.list.map(p=>[fmtDate(p.date),p.time||"",p.store||"",p.branch||"",p.invoice||"",p.payer||"",nameOf(p.by),(p.lines||[]).length,Math.round(+p.discount||0),Math.round(+p.total||0)])]);
+  s2["!cols"]=[{wch:11},{wch:6},{wch:18},{wch:18},{wch:18},{wch:10},{wch:10},{wch:9},{wch:11},{wch:12}];
+  const s3=X.utils.aoa_to_sheet([["Fecha","Comercio","Factura","Descripción (factura)","Producto","Tipo","Cantidad","Precio unitario","Total"],...R.lines.map(({p,l})=>[fmtDate(p.date),p.store||"",p.invoice||"",l.desc||"",l.name||"",l.sec||"Otros",+l.qty||0,Math.round(+l.unit||0),Math.round(+l.total||0)])]);
+  s3["!cols"]=[{wch:11},{wch:16},{wch:18},{wch:34},{wch:22},{wch:14},{wch:9},{wch:14},{wch:12}];
+  X.utils.book_append_sheet(wb,s1,"Resumen");
+  if(repMode==="detalle"){ const rows=[["Tipo","Producto","Cantidad","Veces comprado","Total Gs.","% del total"]];
+    for(const [sec,v] of R.bySec){ rows.push([sec,"TOTAL "+sec.toUpperCase(),"","",Math.round(v),R.total?Math.round(v/R.total*1000)/10:0]); for(const e of R.secProds[sec]||[]) rows.push([sec,e.name,Math.round(e.qty*1000)/1000,e.n,Math.round(e.total),R.total?Math.round(e.total/R.total*1000)/10:0]); }
+    const s4=X.utils.aoa_to_sheet(rows); s4["!cols"]=[{wch:16},{wch:34},{wch:10},{wch:14},{wch:12},{wch:10}]; X.utils.book_append_sheet(wb,s4,"Detalle por tipo"); }
+  X.utils.book_append_sheet(wb,s2,"Compras"); if(repMode==="detalle") X.utils.book_append_sheet(wb,s3,"Productos");
+  X.writeFile(wb, repFile("xlsx"));
+}
+async function repPdf(){
+  await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+  await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
+  const R=repData(), doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"}), G=[30,106,68];
+  const m=v=>money.format(v), pc=v=>R.total?Math.round(v/R.total*100)+"%":"";
+  doc.setFontSize(16); doc.text("Canasta Familiar",14,16); doc.setFontSize(11); doc.text((repMode==="detalle"?"Informe detallado del ":"Informe de totales del ")+repTitle(),14,23);
+  doc.setFontSize(10); doc.text(`Total gastado: ${m(R.total)}   ·   ${R.list.length} compras   ·   ${R.lines.length} productos${R.disc?"   ·   descuentos "+m(R.disc):""}`,14,30);
+  let y=36; const tbl=(head,body,opts={})=>{ doc.autoTable({startY:y,head:[head],body,theme:"grid",headStyles:{fillColor:G},styles:{fontSize:8,cellPadding:1.5},margin:{left:14,right:14},...opts}); y=doc.lastAutoTable.finalY+6; };
+  if(repMode==="detalle"){ const body=[], F=[232,240,234]; for(const [sec,v] of R.bySec){ body.push([sec,"","",m(v),pc(v)].map(c=>({content:c,styles:{fontStyle:"bold",fillColor:F}})));
+      for(const e of R.secProds[sec]||[]) body.push(["   "+e.name,num2(e.qty),String(e.n),m(e.total),pc(e.total)]); }
+    tbl(["Tipo / producto","Cant.","Veces","Gs.","%"],body,{columnStyles:{1:{halign:"right"},2:{halign:"right"},3:{halign:"right"},4:{halign:"right"}}}); }
+  else tbl(["Tipo de mercadería","Gs.","%"],R.bySec.map(([k,v])=>[k,m(v),pc(v)]),{tableWidth:110,columnStyles:{1:{halign:"right"},2:{halign:"right"}}});
+  tbl(["Comercio","Gs.","%"],R.byStore.map(([k,v])=>[k,m(v),pc(v)]),{tableWidth:110,columnStyles:{1:{halign:"right"},2:{halign:"right"}}});
+  tbl(["Quién pagó","Gs.","%"],R.byPayer.map(([k,v])=>[k,m(v),pc(v)]),{tableWidth:110,columnStyles:{1:{halign:"right"},2:{halign:"right"}}});
+  tbl(["Fecha","Comercio","Factura","Pagó","Desc.","Total"],R.list.map(p=>[fmtDate(p.date)+(p.time?" "+p.time:""),(p.store||"")+(p.branch?" · "+p.branch:""),p.invoice||"",p.payer||"",p.discount?m(p.discount):"",m(p.total)]),{columnStyles:{4:{halign:"right"},5:{halign:"right"}}});
+  if(repMode==="detalle") tbl(["Fecha","Comercio","Descripción (factura)","Tipo","Cant.","P. unit.","Total"],R.lines.map(({p,l})=>[fmtDate(p.date),p.store||"",l.desc||l.name||"",l.sec||"Otros",num2(l.qty),m(l.unit),m(l.total)]),{columnStyles:{4:{halign:"right"},5:{halign:"right"},6:{halign:"right"}}});
+  doc.save(repFile("pdf"));
+}
+function bindReportes(){
+  view.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ repMode=b.dataset.rm; render(); });
+  view.querySelectorAll("[data-rk]").forEach(b=>b.onclick=()=>{ repKind=b.dataset.rk; const rg=repRange(repKind, repKind==="dia"?null:repFrom); if(rg) [repFrom,repTo]=rg; render(); });
+  view.querySelectorAll("[data-rstep]").forEach(b=>b.onclick=()=>{ const st=+b.dataset.rstep, d=new Date(repFrom+"T12:00:00");
+    if(repKind==="dia") d.setDate(d.getDate()+st); else if(repKind==="semana") d.setDate(d.getDate()+7*st); else d.setMonth(d.getMonth()+st,1);
+    [repFrom,repTo]=repRange(repKind, isoD(d)); render(); });
+  const f=document.getElementById("repFrom"), t=document.getElementById("repTo");
+  if(f) f.onchange=()=>{ if(!f.value) return; if(repKind==="otro"){ repFrom=f.value; if(repTo<repFrom) repTo=repFrom; } else [repFrom,repTo]=repRange(repKind,f.value); render(); };
+  if(t) t.onchange=()=>{ if(!t.value) return; repKind="otro"; repTo=t.value; if(repTo<repFrom) repFrom=repTo; render(); };
+  const run=(id,fn)=>{ const b=document.getElementById(id); if(b) b.onclick=async()=>{ const txt=b.textContent; b.disabled=true; b.textContent="Preparando…"; try{ await fn(); toast("Informe descargado"); }catch(e){ console.warn(e); toast("No se pudo generar el informe. Revisá la conexión."); } b.disabled=false; b.textContent=txt; }; };
+  run("repPdf",repPdf); run("repXls",repExcel);
+}
 function bindView(){
+  if(tab==="reportes") bindReportes();
   const f = document.getElementById("addForm");
   if(f){
     const n=document.getElementById("addName"), c=document.getElementById("addCat");
