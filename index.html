@@ -563,6 +563,8 @@ function reviewSheet(t, blob){
       <div class="hint" id="rfDiscInfo"></div>
       <div class="totrow"><span>Total</span><span id="rfSum"></span></div>
       <div class="hint" id="rfCheck"></div>
+      ${blob?"":`<div><div class="label" style="margin-bottom:6px">Comprobante de transferencia (opcional)</div>
+        <label class="btn ghost" style="display:block;text-align:center;cursor:pointer"><input type="file" id="rfProof" accept="image/*,application/pdf" hidden><span id="rfProofName">Adjuntar foto o PDF</span></label></div>`}
       <div class="btns"><button type="button" class="btn ghost" data-close>Descartar</button><button class="btn" type="submit" id="rfSave">Guardar compra</button></div>
     </form>`, scrim=>{
       scrim.dataset.locked="1";
@@ -584,6 +586,8 @@ function reviewSheet(t, blob){
       box.addEventListener("click",e=>{ const b=e.target.closest("[data-rm]"); if(b){ b.closest(".line").remove(); sum(); } });
       document.getElementById("rfAdd").onclick=()=>{ box.insertAdjacentHTML("beforeend",lineHtml({desc:"",qty:1,unit:0,total:0,sec:"Otros"},box.children.length)); box.lastElementChild.querySelector("input").focus(); };
       sum();
+      let proof=null; const pf=document.getElementById("rfProof");
+      if(pf) pf.onchange=()=>{ const f=pf.files[0]; if(!f) return; if(f.size>8e6){ toast("El archivo es muy grande (máximo 8 MB)."); pf.value=""; return; } proof=f; document.getElementById("rfProofName").textContent="📎 "+f.name+" · tocá para cambiar"; };
       document.getElementById("rf").onsubmit=async e=>{
         e.preventDefault(); if(!needDb()) return;
         let lines=read(); if(!lines.length){ toast("Agregá al menos un producto."); return; }
@@ -594,12 +598,14 @@ function reviewSheet(t, blob){
         const save=document.getElementById("rfSave"); save.disabled=true; save.textContent="Guardando…";
         let photo=null;
         if(blob && assets){ try{ photo=(await assets.upload(blob)).id; }catch(err){ console.warn(err); } }
+        let proofId=null;
+        if(proof && assets){ try{ proofId=await uploadProof(proof); }catch(err){ console.warn(err); toast("No se pudo subir el comprobante; la compra se guarda igual."); } }
         const date=document.getElementById("rfDate").value, time=document.getElementById("rfTime").value;
         const invoice=document.getElementById("rfInvoice").value.trim();
         const dupe=findDuplicate({invoice,store:document.getElementById("rfStore").value.trim(),date,time,total:Math.round((sub-disc)*100)/100}, lines);
         if(dupe){ save.disabled=false; save.textContent="Guardar compra"; dupToast(dupe); return; }
         const doc={invoice,payer,store:document.getElementById("rfStore").value.trim(),branch:document.getElementById("rfBranch").value.trim(),date,time,ts:tsOf(date,time),
-          total:Math.round(lines.reduce((a,l)=>a+l.total,0)*100)/100,ticketTotal:t.total||null,discount:disc||0,discountPct:Math.round(pct*10000)/100,lines,photo,by:myId,at:Date.now()};
+          total:Math.round(lines.reduce((a,l)=>a+l.total,0)*100)/100,ticketTotal:t.total||null,discount:disc||0,discountPct:Math.round(pct*10000)/100,lines,photo,proof:proofId,by:myId,at:Date.now()};
         try{
           await db.collection("purchases").add(doc);
           // tilda en la lista lo que se compró
@@ -613,6 +619,19 @@ function reviewSheet(t, blob){
     });
 }
 
+async function uploadProof(f){
+  const pdf = f.type==="application/pdf" || /\.pdf$/i.test(f.name);
+  if(pdf) return (await assets.upload(f,"pdf")).id;
+  let b=f; try{ b=await shrinkColor(f); }catch{}
+  return (await assets.upload(b,"jpg")).id;
+}
+async function shrinkColor(file){
+  const url=URL.createObjectURL(file);
+  try{ const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; });
+    const sc=Math.min(1,1400/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement("canvas"); c.width=Math.round(img.naturalWidth*sc); c.height=Math.round(img.naturalHeight*sc);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height); return await new Promise(res=>c.toBlob(res,"image/jpeg",0.85)); }
+  finally{ URL.revokeObjectURL(url); }
+}
 function purchaseSheet(id){
   const p=purchases.find(x=>x.id===id); if(!p) return;
   let armed=false; const mine = isAdmin() || p.by===myId;
@@ -622,11 +641,17 @@ function purchaseSheet(id){
     ${!can("montos")?"":`${p.discount?`<div class="hint">Incluye descuento de ${money.format(p.discount)} (${String(p.discountPct).replace(".",",")}%) repartido en cada producto.</div>`:""}
     <div class="totrow"><span>Total</span><span>${money.format(+p.total||0)}</span></div>`}
     ${p.photo?`<details><summary class="hint" style="cursor:pointer">Ver foto del ticket</summary><img class="receipt-img" data-photo="${esc(p.photo)}" alt="Foto del ticket" style="margin-top:8px"></details>`:""}
+    ${p.proof?(/\.pdf$/i.test(p.proof)?`<button type="button" class="btn ghost" data-proofpdf="${esc(p.proof)}">📎 Ver comprobante de transferencia (PDF)</button>`:`<details><summary class="hint" style="cursor:pointer">📎 Ver comprobante de transferencia</summary><img class="receipt-img" data-proofimg="${esc(p.proof)}" alt="Comprobante de transferencia" style="margin-top:8px"></details>`)
+      :(mine&&!p.photo?`<label class="btn ghost" style="display:block;text-align:center;cursor:pointer"><input type="file" id="pdProof" accept="image/*,application/pdf" hidden>📎 Adjuntar comprobante de transferencia</label>`:"")}
     ${mine?`<div><div class="label" style="margin-bottom:6px">¿Quién pagó?</div><div class="chips" style="flex-wrap:wrap">${PAYERS.map(n=>`<button type="button" class="chip" data-pdpayer="${esc(n)}" aria-pressed="${n===p.payer}">${esc(n)}</button>`).join("")}</div></div>`:`<div class="hint">Solo ${esc(nameOf(p.by))}, que la cargó, o un administrador pueden modificar esta compra.</div>`}
     ${mine?`<form id="pdForm" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" autocomplete="off"><label class="hint" for="pdDate" style="flex:1 1 140px">Fecha de la compra</label><input id="pdDate" type="date" value="${esc(p.date||"")}" style="flex:1 1 110px"><span style="display:${can("montos")?"contents":"none"}"><label class="hint" for="pdDisc" style="flex:1 1 140px">Descuento total del ticket (Gs.)</label><input id="pdDisc" inputmode="decimal" value="${p.discount?esc(num2(p.discount)):""}" placeholder="0" style="flex:1 1 110px"></span><button class="btn ghost" type="submit">Guardar cambios</button></form>`:""}
     <div class="btns">${mine?`<button class="btn danger" id="pDel">Eliminar compra</button>`:""}<button class="btn" data-close>Cerrar</button></div>`, ()=>{
       const im0=document.querySelector("[data-photo]"); if(im0&&window.CANASTA_PHOTO_URL) window.CANASTA_PHOTO_URL(im0.dataset.photo).then(u=>{ if(u) im0.src=u; });
+      const pi=document.querySelector("[data-proofimg]"); if(pi&&window.CANASTA_PHOTO_URL) window.CANASTA_PHOTO_URL(pi.dataset.proofimg).then(u=>{ if(u) pi.src=u; });
+      const pp=document.querySelector("[data-proofpdf]"); if(pp) pp.onclick=async()=>{ const w=window.open("","_blank"); const u=window.CANASTA_PHOTO_URL&&await window.CANASTA_PHOTO_URL(pp.dataset.proofpdf); if(u){ if(w) w.location=u; else location.href=u; } else { if(w) w.close(); toast("No se pudo abrir el comprobante."); } };
       if(!mine) return;
+      const pdp=document.getElementById("pdProof"); if(pdp) pdp.onchange=async()=>{ const f=pdp.files[0]; if(!f||!needDb()) return; if(f.size>8e6){ toast("El archivo es muy grande (máximo 8 MB)."); return; }
+        toast("Subiendo comprobante…"); try{ const pid=await uploadProof(f); await db.doc("purchases/"+id).update({proof:pid}); closeSheet(); toast("Comprobante guardado"); }catch(err){ writeErr(err); } };
       document.querySelectorAll("[data-pdpayer]").forEach(b=>b.onclick=async()=>{ if(!needDb()) return; const n=b.dataset.pdpayer;
         document.querySelectorAll("[data-pdpayer]").forEach(x=>x.setAttribute("aria-pressed", x===b));
         try{ await db.doc("purchases/"+id).update({payer:n}); toast(`Pagó ${n}`); }catch(err){ writeErr(err); } });

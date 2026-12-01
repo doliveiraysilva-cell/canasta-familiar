@@ -65,7 +65,7 @@ sample.json = async (prompt, opts = {}) => {
 
 // ---------- fotos de tickets (Storage) ----------
 const assets = {
-  async upload(blob){ const path = uuid() + ".jpg"; const { error } = await sb.storage.from("tickets").upload(path, blob, { contentType: "image/jpeg" }); if(error) throw error; return { id: path }; },
+  async upload(blob, ext){ ext = ext || "jpg"; const path = uuid() + "." + ext; const { error } = await sb.storage.from("tickets").upload(path, blob, { contentType: blob.type || (ext==="pdf" ? "application/pdf" : "image/jpeg") }); if(error) throw error; return { id: path }; },
 };
 window.CANASTA_PHOTO_URL = async path => { const { data } = await sb.storage.from("tickets").createSignedUrl(path, 3600); return data && data.signedUrl; };
 
